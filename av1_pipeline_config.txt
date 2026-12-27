@@ -1,0 +1,448 @@
+﻿# AV1 Pipeline config. One key = value per line, # starts a comment.
+# Command line flags beat anything here. Every setting is explained in full in
+# AV1_Pipeline_instructions.txt.
+
+# Source folder.
+src = D:\Media\Input
+
+# Destination folder.
+dst = D:\Media\Output
+
+# Which kind of graphics card this config was set up for (0.312; see
+# README_HARDWARE.md). The pipeline does not read these two lines. Filled
+# in by hand 2026-11-25 from python av1_hardware.py; encoder below stays
+# nvenc on purpose, not the profile's auto.
+hardware_profile =
+hardware_detected =
+
+# auto tests NVENC at startup and falls back to the CPU, right for almost
+# every machine. nvenc stops the run if NVENC won't start. svtav1 is CPU only.
+encoder = nvenc
+
+# CPU encoder speed, 0 slowest and best to 13 fastest. 4 to 8 is the useful
+# range, each step up roughly halves the time.
+svtav1_preset = 6
+
+# Folder with a specific ffmpeg.exe and ffprobe.exe. Blank uses PATH.
+ffmpeg_dir =
+
+# Where pipeline.log and av1_trace.log go. Blank is a logs folder in the
+# destination.
+log_dir =
+
+# Stop the run if the destination drive gets under this many GB free.
+min_free_gb = 20
+
+# Share of the CPU a run can take, as a percent of logical cores.
+cpu_max_pct = 88
+
+# Real-ESRGAN model used when a sub-1080 file gets upscaled.
+#
+# MEASURED on this card: 24 real frames at 720x480 - the active picture
+# of NTSC 480i - tile 768, output 1964x1080, fp16, then projected to the
+# 107,892 frames in one hour of 480i.
+#
+#   realesr-general-x4v3     10.1 fps    3.0 h per hour    205 MB
+#     THE DEFAULT. Same family as the one below, twice the depth.
+#     Better on live action and mixed material, which is most of what
+#     goes through here.
+#   realesr-animevideov3     18.1 fps    1.7 h per hour    204 MB
+#     anime and cartoons. Nearly twice as fast; the right choice for an
+#     animation batch.
+#   realesrgan-x4plus-anime   2.1 fps   14.6 h per hour   2912 MB
+#     heavier network tuned for anime line art. Nine times the runtime
+#     of the default.
+#
+# NOT offered: realesrgan-x4plus, at 0.7 fps and 43 hours per hour of
+# 480i. Anything not in the list is ignored with a printed note.
+#
+# The choice is a TIME choice. None of these comes close to the video
+# memory limit on a 16 GB card, and tile size changes throughput by
+# about 4 percent, so the tile ladder is about fitting, not speed.
+
+# Which upscaler backend to drive.
+#   auto   CUDA when torch has kernels for this card, else ncnn/Vulkan
+#   cuda   force CUDA
+#   ncnn   force the old Vulkan binary
+#   off    never upscale with a model; lanczos only
+#
+# CUDA is the default. The ncnn binary is dated 2022-04-24 and predates
+# Blackwell, whose 64 KB resource alignment it does not honour, and that
+# is what the 2026-08-16 GPU lockups were traced to. ncnn remains the
+# fallback and is the ONLY option on AMD, Intel and Apple Silicon.
+sr_backend = auto
+
+sr_engine = trt
+sr_channels_last = 1
+
+sr_model = realesr-general-x4v3
+
+# Extra bitrate for real 4K 10-bit masters, in percent.
+hq_source_boost_pct = 30
+
+# Metadata, naming and tagging.
+metadata_enable = 1
+
+# Free API key from https://www.themoviedb.org/settings/api
+# Without one, lookups are skipped and files keep their original names.
+tmdb_api_key =
+
+# 0 tags only, no rename.
+rename_files = 1
+
+# Check the match against TMDB images, first ten minutes only.
+metadata_verify_frames = 1
+
+# .info file next to each finished video.
+metadata_info_file = 1
+
+# Names look like Title-(Year)-Franchise-AV1_1080p.mkv or
+# Show-(Year)-S05E01-Episode_Title-AV1_1080p.mkv. Underscores because spaces
+# are a pain on the command line.
+name_underscores = 1
+name_episode_title = 1
+name_tech_suffix = 1
+
+# Subtitles.
+subs_generate = 1
+
+# Seconds of audio whisper takes at a time. 20 was faster than the default of
+# 3 and merges cues better.
+whisper_queue = 20
+
+# Voice detection stops whisper inventing lines over silence but it's about
+# 4.5x slower.
+whisper_vad = 0
+
+# The installer puts the ggml model here.
+whisper_model_dir = C:\ProgramData\whisper
+
+# Blank picks the best model present.
+whisper_model =
+
+whisper_gpu = 1
+
+# Translation, only used when there's no Japanese audio to transcribe. argos
+# runs offline with no key.
+translate_provider = argos
+translate_key =
+translate_endpoint =
+translate_model =
+
+# Audio conform is off on purpose. av1_warp.py does that by hand.
+audio_conform = 0
+audio_conform_step = 60
+
+# Subtitle languages to keep, blank keeps all.
+subs_langs = eng,en,jpn,ja,jp,und
+
+# Shifts every CQ. Negative is better quality and bigger files, each step is
+# about 12 pct bitrate. anim_cq_offset stacks on top for animation (0.296).
+cq_offset = 0
+
+anim_cq_offset = 0
+
+# 1 encodes everything that doesn't need an upscale first (0.299).
+upscale_last = 1
+
+# NVENC temporal filter, 4 on (default since 0.296), 0 off.
+nvenc_tf_level = 4
+
+# How far the finished picture's length can differ from the source, in
+# seconds.
+duration_tolerance_sec = 1.0
+
+# Low res sources balloon when stretched to 1080, so they get a cheaper CQ.
+lowres_trim_h = 576
+lowres_cq_trim = 8
+lowres_cq_ceil = 36
+
+# Size caps. Files that aren't AI upscaled can't grow at all (0.301), the
+# point is saving space. AI upscales can grow 50 pct, 100 pct for 720p
+# (0.295).
+size_cap_pct_direct = 0
+size_cap_pct = 50
+size_cap_pct_720 = 100
+
+# Sample encodes predict whether a file will go over and send it straight to
+# the capped encode. Samples read low, so the headroom is 0.80 (0.304).
+size_cap_predict = 1
+
+size_cap_predict_headroom = 0.80
+
+# TOLERANCE (0.305).
+# Every encode still aims at its cap; a picture that lands up to this many
+# percent past it is kept instead of being encoded again. Applies to every
+# cap above, except that a film from 1080p up that is NOT AI upscaled has
+# none since 0.318: it may not pass its source's size at all. 0 = no
+# tolerance for anything. Range 0 to 50.
+size_cap_tolerance_pct = 10
+
+# Live watch, stops an encode early when it's headed over the cap (0.305).
+size_watch = 1
+
+# Keep the source's own frame timestamps (0.306). 0 is the 0.305 behaviour.
+keep_source_timestamps = 1
+
+# Sources with this many real lines or more keep their tier's CQ when
+# upscaled.
+upscale_cq_max_h = 720
+
+# Target resolution: 2160 (default), 1080, 720 or 480. In 4K mode anything
+# taller than 1080 passes through at its own size (0.298). 720 or 480
+# finishes everything at that height (0.299).
+target_res = 2160
+
+# 1 makes the target a hard ceiling, AV1 sources too (0.307).
+cap_to_target = 0
+
+# HDR under 1080 lines keeps its own size, the AI upscaler only does SDR
+# (0.309).
+hdr_keep_own_size = 1
+
+# What counts as a real 4K source, by width so letterboxing doesn't matter.
+uhd_min_width = 3000
+uhd_min_pixels = 5500000
+
+# THE 10 GB SIZE RULE (0.318), for every film from 1080p
+# to 2160p and over. In GB, picture only.
+#   source over this size      aimed at this size, at the best quality
+#                              that fits
+#   source at or under it      encoded to the source's own size. It is
+#                              already highly compressed, so it is not
+#                              made any smaller.
+# A film the AI upscaler enlarges is the exception: it may be bigger, up to
+# size_cap_pct. (The names say uhd because the rule began with 4K.)
+uhd_max_gb = 10.0
+
+# The best and the worst quality number (CQ, lower is better) the rule may
+# choose to land near uhd_max_gb. If even uhd_cq_ceil goes over - heavy
+# grain, or a very long film - the file goes over and the log says so.
+# uhd_cq_ceil was 32 until 0.318; those films came out muddy.
+uhd_cq_best = 16
+uhd_cq_ceil = 28
+
+# How far above the average rate a busy scene may go, up to 40 Mbps,
+# the most AV1 level 5.1 allows. 1.5 until 0.318.
+uhd_peak = 3.0
+
+# Room left for audio, subs and overhead, Mbps.
+uhd_overhead_mbps = 2.5
+
+# The first guess at a film's bitrate, in bits per pixel per second at
+# CQ 32, before its own samples replace it (uhd_measure below). From 102
+# films finished at CQ 32: median 4.1 Mbps at 3840x1600, 24 fps. Every 7 CQ
+# steps halve it. Until 0.318 this
+# was one grainy film's figure (0.1157 at CQ 27), 2.5 times too high for an
+# ordinary film. 0 switches the guess off.
+uhd_bpp_ref = 0.0278
+
+# Measure each film over uhd_max_gb before encoding it (0.300). Five 10
+# second windows are encoded with the film's real filters and settings, up
+# to three times, and CQ is set to the best quality whose measured rate
+# fits. Takes 1-2 minutes per film.
+#   1  measure (default)
+#   0  use the first guess alone
+uhd_measure = 1
+
+# Duplicates (0.301). The better copy gets encoded, the weaker one gets set
+# aside. done_dir is where finished sources are kept, blank means
+# temp_EncodedAlready next to the source folder.
+duplicates = 1
+
+done_dir =
+
+# Artifact repair for damaged 4K sources: auto, off, weak or strong.
+artifact_repair = auto
+artifact_repair_tiers = low,awful
+
+# Deband: auto only on sources under 10-bit.
+deband_mode = auto
+
+# mkvmerge does the final mux. ffmpeg's muxer caused three of the worst bugs
+# in this project.
+mux_mkvmerge = 1
+
+# Silent padding for audio that stops before the picture, usually dub
+# credits the streamers tack on. Over audio_tail_pad_max_sec it's treated as a broken file.
+audio_tail_pad = 1
+audio_tail_pad_max_sec = 600
+
+# Universe numbers. mine uses the number on my own file names where I
+# numbered that universe myself, release order for the rest. release forces
+# release order everywhere.
+universe_numbering = mine
+
+# Hardware decode. auto tests it at startup, biggest single speed gain on 4K.
+hwaccel = auto
+
+# Fixed audio layout: a1 English boosted stereo, a2 English original, a3
+# Japanese original. Everything else gets dropped.
+audio_fixed_layout = 1
+
+# Opus kbps per channel for an original that does get re-encoded.
+audio_opus_per_ch = 128
+
+# Audio languages to keep.
+audio_langs = eng,en,jpn,ja,jp
+
+# The next few are for the older layout only (audio_fixed_layout = 0).
+audio_eng_stereo_only = 1
+
+audio_mix_first = 1
+
+# Kill an encode that stops moving for this many seconds.
+stall_timeout_sec = 420
+
+audio_keep_all = 1
+
+audio_add_stereo_mix = 1
+
+# a1 downmix: centre lift (1.0 is the normal mix) and dialogue boost, 0 to
+# 3.
+audio_mix_centre = 1.25
+
+audio_mix_enhance = 0.6
+
+# Blank first sub track so players open with subs off.
+subs_blank_first = 1
+
+# auto copies the original tracks untouched (0.297), a1 is always encoded.
+# opus or aac re-encodes the originals.
+audio_mode = auto
+
+# Older layout only.
+audio_downmix = 0
+
+audio_denoise = 0
+
+# The 1080p standard. Sharpening is animation only (0.296).
+cas_strength = 0.30
+
+# What decides animation. auto asks TMDB's genres first.
+content_type = auto
+
+# Saturation lift for SD sources, keep it modest.
+sd_saturation = 1.06
+
+# How much of the AI upscale to keep, 0 to 100. Real-ESRGAN invents
+# different detail every frame, blending some back calms the shimmer.
+sr_strength = 50
+
+# Settles still areas after the blend without smearing motion.
+sr_stabilise = 1
+
+# Fast local folder for the upscaler's frame files. Leave blank to use
+# the destination.
+#
+# WHERE EVERY INTERMEDIATE FILE GOES. This must be a LOCAL disk.
+#
+# It is no longer only the upscaler's frames. As of 0.24 this governs
+# all working material:
+#   - upscaler PNG frames, and the per-chunk encoded pieces
+#   - the elementary streams pulled out for a Dolby Vision strip, which
+#     are the size of the film TWICE OVER, plus the remux as a third
+#     copy - about 145 GB of traffic for a single 50 GB title
+#   - extracted ASR audio for whisper
+#   - the video+audio intermediate that mkvmerge reads back
+#   - frames sampled for the visual check, tag XML, the blank subtitle
+#
+# ONLY THE FINISHED OUTPUT IS WRITTEN TO THE DESTINATION. Working files
+# are large, short-lived, and read back immediately, so which disk they
+# land on is the biggest throughput decision the pipeline makes.
+#
+# Size it for the largest title: a Dolby Vision strip needs roughly 3.2
+# times the source size, and the pipeline refuses the file with a clear
+# message rather than filling the disk half way through.
+#
+# LEAVE THIS BLANK TO HAVE IT CHOSEN AUTOMATICALLY, which is the right
+# setting on a machine other than the one this was built on. The
+# pipeline ranks every fixed local disk by what Windows says it is -
+# NVMe, then SSD, then spinning - drops any without room for the largest
+# file in the queue, and demotes the disk holding the destination so
+# working files and finished output do not share a spindle. It then
+# opens its own session directory there and removes it when the run
+# ends, however it ends. Setting a path here overrides all of that.
+#
+# Example: sr_tmp_dir = C:\av1_scratch
+sr_tmp_dir =
+
+scratch_auto = 1
+
+# A drive needs this many GB free to be considered for scratch.
+scratch_min_free_gb = 50
+
+# Copy each source to the scratch disk first, prove the copy, and read
+# only that (0.315).
+#
+# On 2026-12-24 a pooled drive was measured giving wrong data to
+# ordinary reads: the file is fine, but the read position jumps back and
+# part of the film arrives twice. The copy is made with reads that cannot
+# do that, and the source is read twice to check it. It costs about 10
+# seconds per GB and needs room for two sources on the scratch disk. A
+# source on the scratch drive itself is not copied. 0 turns it off.
+stage_source = 1
+
+# Upscale factor for the AI model.
+#   0  pick the smallest the model has that clears 1080 lines
+#   2  force x2
+# The cost is quadratic. A 528 line film at x4 becomes 2112 lines and
+# then most of those pixels are thrown away scaling back down to 1080;
+# x2 lands at 1056 and the last 2 percent is a near-free resize. Four
+# times fewer pixels to compute.
+#
+# NOTE: only realesr-animevideov3 has x2 and x3, which is why it is now
+# the only model offered - the 4x-only models made this setting a lie.
+sr_scale = 2
+
+# Leave at 0, it sizes itself from free video memory. Memory goes up with
+# the tile squared.
+sr_tile = 0
+
+# Video memory the upscaler can aim at, and what's held back for NVENC
+# (measured 2.3 to 3.4 GB). The reserve scales down on smaller cards.
+sr_vram_mb = 15000
+sr_vram_reserve_mb = 3400
+
+# GPU safety. 98 pct is the hard ceiling, going over resets the display
+# driver.
+gpu_max_pct = 98
+
+# Biggest tile, ever. 896 at x4 was measured safe beside an encode.
+sr_tile_max = 896
+
+# Wait after a kill for the driver to free memory, and how long to wait for
+# room before skipping a file.
+gpu_settle_sec = 5
+
+gpu_wait_sec = 300
+
+# ---------------------------------------------------------------------
+# Load ceilings, after three hard machine freezes
+# ---------------------------------------------------------------------
+# On 2026-08-06, and twice on 2026-08-09, the whole machine locked up.
+# Every one of them recorded Kernel-Power 41 with BugcheckCode=0,
+# PowerButtonTimestamp=0, no crash dump and no WHEA hardware error.
+# That combination means Windows did NOT crash - there was no blue
+# screen and nobody held the power button. The kernel simply stopped
+# running, which is what heat, power delivery or memory instability do.
+# Software cannot fix that. What it CAN do is stop standing on the
+# limit, which is what everything below is for.
+#
+# Temperature the card must come back under before more work is added.
+# 0 disables the check.
+gpu_temp_max_c = 80
+gpu_cool_sec = 15
+
+# Pause between upscale chunks. Was 2.0 when the lockups looked like a load
+# problem, they weren't. Raise it if a CUDA upscale ever locks up.
+sr_chunk_pause_sec = 0.0
+
+# Prep the next file while this one upscales. 0 first if it ever locks up.
+sr_prefetch_during = 1
+
+# Threads for load : process : save.
+sr_threads = 4:4:4
+
+# 1 skips Real-ESRGAN and uses lanczos. Faster, softer.
+no_sr = 0

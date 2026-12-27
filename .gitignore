@@ -1,0 +1,10 @@
+# downloaded weights and per-card TensorRT engines
+models_cuda/
+__pycache__/
+*.pyc
+# built by installer\build_installer.ps1 and unix\build_macos_installer.ps1
+AV1PipelineSetup.exe
+AV1PipelineSetup-macOS.command
+installed_version.txt
+installer/stage/
+unix/stage/

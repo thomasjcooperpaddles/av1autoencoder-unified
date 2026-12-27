@@ -1,0 +1,84 @@
+# AV1 Pipeline changelog
+
+Build numbers move by 0.001 on every change. `VERSION` in `av1_pipeline_v0_1.py` is the
+source of truth; the other modules carry copies and the selftest fails if they disagree.
+
+- **0.318** (2026-12-26): the 10 GB size rule from 1080p up, and AI upscales no longer come out too dark
+- **0.317** (2026-12-25): a film whose last part is one frame long no longer fails at the end
+- **0.316** (2026-12-25): upscaled films no longer freeze for seconds at a time
+- **0.315** (2026-12-24): every source is read from a verified copy, so a drive that returns wrong data is caught
+- **0.314** (2026-12-23): upscaled pictures no longer late, and both failures of the last run fixed
+- **0.313** (2026-12-23): tool and library updates, year-range fix, installers pinned
+- also in 0.313: comments cut back, no logic change
+- **0.312** (2026-11-25): one build for every card: the installer matches the settings to the graphics card
+- **0.311** (2026-11-25): English keeps priority: Japanese must be most of the speech to win
+- **0.310** (2026-11-24): an untagged Japanese track is no longer called English
+- **0.309** (2026-11-14): one GPU job at a time; the name first; HDR keeps its own size; ten-minute visual check; bug check
+- **0.308** (2026-11-14): duplicates cleared and prevented; a log of finished films; the visual check on the GPU
+- **0.307** (2026-11-14): "Cap at target" checkbox: the target as a hard ceiling
+- **0.306** (2026-11-14): bug check: the duplicate-timestamp fault fixed; three size-watch defects fixed
+- **0.305** (2026-11-08): a 10 pct tolerance on every size cap; oversized encodes stopped early
+- **0.304** (2026-11-07): third-party AV1 names identified; the size prediction trusted less
+- **0.303** (2026-11-05): the size cap measures the picture only
+- **0.302** (2026-11-05): AV1 sources at full height: picture copied, everything else done
+- **0.301** (2026-11-05): faulted folder, AV1 sources under 1080 lines, duplicates, no growth without AI
+- **0.300** (2026-11-03): 4K films are measured before encoding, not predicted
+- **0.299** (2026-11-02): no-upconversion files run first; 720p and 480p targets
+- **0.298** (2026-10-28): above 1080 lines is pass-through; a1 halfway dynamics; NVENC's full bitrate range
+- **0.297** (2026-10-28): 4K by default, the master audio copied untouched (superseded by 0.298 before release)
+- **0.296** (2026-10-28): upscale sync fix, animation-only sharpening, temporal filter on, GPU first
+- **0.295** (2026-10-28): a hard size cap on every file
+- **0.294** (2026-10-28): the AI upscaler runs as a TensorRT engine
+- **0.293** (2026-10-27): SDR to HDR removed; HDR sources keep their own HDR
+- **0.292** (2026-10-24): the metadata tool works in the same scratch area
+- **0.291** (2026-10-24): whisper never leaves a transcript in the model folder
+- **0.290** (2026-10-24): av1_warp's hand-run work folder follows the config
+- **0.289** (2026-10-24): the scratch folder setting stays on its own machine; installers do not carry it
+- **0.288** (2026-10-22): a "failed" folder in the source tree is not queued
+- **0.287** (2026-10-21): the installer never kills a process it cannot identify
+- **0.286** (2026-10-21): a command that times out no longer kills unrelated processes
+- **0.285** (2026-10-21): reinstalling no longer throws away the TMDB key
+- **0.284** (2026-10-21): two GUI tooltips said what the program does not do
+- **0.283** (2026-10-21): advice for a failed assembly
+- **0.282** (2026-10-21): upscaler weights download all or nothing
+- **0.281** (2026-10-21): generated subtitles land early when the audio track starts late
+- **0.280** (2026-10-21): untagged HD sources were encoded with shifted colour
+- **0.279** (2026-10-21): review of the 0.272-0.278 fixes
+- **0.278** (2026-10-21): picture-check rationale corrected against its source (bug 93)
+- **0.277** (2026-10-21): a dateless TMDB stub can no longer name a film (bug 92 follow-up)
+- **0.276** (2026-10-21): the journal says when audio was padded (bug 96 follow-up)
+- **0.275** (2026-10-21): whisper failing inside an exit-0 run fails the file (bug 90)
+- **0.274** (2026-10-21): a failure handler that cannot crash; mkvmerge's real error in the log (bugs 84/85 follow-up)
+- **0.273** (2026-10-21): DURATION tag re-verified against ffmpeg's source (bug 82)
+- **0.272** (2026-10-21): a cover carried as a video TRACK is not the film (bug 81)
+- **0.271** (2026-10-13): the window said V0.24
+- **0.270** (2026-10-13): a film is named even when the runtime disagrees, and flagged
+- **0.269** (2026-10-13): universe numbers can come from the source file names
+- **0.268** (2026-10-13): the review list
+- **0.267** (2026-10-13): three small things the log kept saying
+- **0.266** (2026-10-13): the picture check "confirmed" the wrong film
+- **0.265** (2026-10-13): names: runtime is a required witness, universe first
+- **0.264** (2026-10-13): a subtitle error fails the file; "no speech" does not
+- **0.263** (2026-10-13): a dead disk is not an encoder fault
+- **0.262** (2026-10-13): a damaged source is refused before the upscale, not after
+- **0.261** (2026-10-13): Greenland: a colour matrix swscale cannot read
+- **0.260** (2026-10-13): a source whose audio stops before its picture
+- **0.259** (2026-10-13): the Dolby Vision strip: right frame rate, picture only
+- **0.258** (2026-10-13): the ledger failed good files three different ways
+- **0.257** (2026-10-13): the whisper "quoted path" attempt could never parse
+- **0.256** (2026-08-17): a ceiling on the SDR→HDR saturation, and an audit
+- **0.255** (2026-08-17): realesr-general-x4v3 is the default
+- **0.254** (2026-08-17): two models back, and a correction to 0.251
+- **0.253** (2026-08-17): one reduction, and two things that were quietly broken
+- **0.252** (2026-08-17): the GPU does the work now
+- **0.251** (2026-08-17): one upscale model
+- **0.250** (2026-08-16): nothing runs at 100 %
+- **0.249** (2026-08-16): Vulkan → CUDA upscaler
+- **0.248** (2026-08-16): sync-exact upscale timeline
+- **0.247** (2026-08-16): early build
+- **0.246** (2026-08-15): early build
+- **0.245** (2026-08-13): early build
+- **0.244** (2026-08-12): early build
+- **0.243** (2026-08-12): early build
+- **0.242** (2026-08-12): early build
+- **0.241** (2026-08-11): early build

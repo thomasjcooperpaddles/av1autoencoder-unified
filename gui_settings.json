@@ -1,0 +1,13 @@
+{
+ "src": "D:/Media/Input",
+ "dst": "D:/Media/Output",
+ "limit": "0",
+ "minfree": "20",
+ "sr_model": "realesr-general-x4v3",
+ "no_subs": false,
+ "encoder": "nvenc",
+ "sr_strength": "50",
+ "audio_mode": "auto",
+ "log_mode": "Output folder",
+ "log_custom": ""
+}
