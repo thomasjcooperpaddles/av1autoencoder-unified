@@ -20,7 +20,7 @@ NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Has to match the pipeline's VERSION, selftest checks it. It's written into
 # every .info sidecar and the TMDB User-Agent.
-VERSION = "0.318"
+VERSION = "0.319"
 
 TMDB_BASE = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p/"
@@ -518,11 +518,12 @@ SEARCH_DEPTH = 10
 
 def norm_title(s):
     import unicodedata
-    s = unicodedata.normalize("NFKD", str(s or ""))
+    # "&" first: the line below turns it into a space, so until 0.319
+    # "Fast & Furious" and "Fast and Furious" were two titles
+    s = unicodedata.normalize("NFKD", str(s or "").replace("&", " and "))
     s = "".join(c if (c.isalnum() or unicodedata.combining(c)) else " "
                 for c in s)
     s = s.encode("ascii", "ignore").decode("ascii").lower()
-    s = s.replace("&", " and ")
     s = re.sub(r"[^a-z0-9]+", " ", s).strip()
     s = re.sub(r"\bpart (%s)\b" % "|".join(PART_WORDS),
                lambda m: "part %d" % PART_WORDS[m.group(1)], s)

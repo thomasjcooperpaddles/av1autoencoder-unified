@@ -23,7 +23,7 @@ NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 import urllib.request
 
 # Has to match the pipeline's VERSION, selftest checks it.
-VERSION = "0.318"
+VERSION = "0.319"
 
 NET_TIMEOUT = 60
 # whisper.cpp ggml models, first one found wins.
@@ -722,7 +722,10 @@ def translate_srt(in_srt, out_srt, target, provider, key, endpoint="",
                             % (in_srt, type(e).__name__, e))
     if not cues:
         return None
-    flat = [" ".join(b).replace("\n", " ") for _, _, b in cues]
+    # Position codes such as {\an8} are not speech; the translator turned
+    # them into stray characters (0.319)
+    flat = [re.sub(r"\{\\[^}]*\}", "", " ".join(b).replace("\n", " "))
+            for _, _, b in cues]
     done = []
     ok_lines = 0
     bad_batches = 0

@@ -9,7 +9,7 @@
 set -u
 
 # Version for the banner, and the files that have to be in the payload.
-VERSION="0.318"
+VERSION="0.319"
 PIPELINE_FILES="av1_pipeline_v0_1.py av1_pipeline_gui_v0_1.py av1_metadata.py av1_subs.py av1_warp.py av1_upscale_cuda.py av1_hardware.py"
 UNIX_FILES="av1_platform_unix.py av1_accel_macos.py"
 # Seed files only go in on a first install, the pipeline adds to the
@@ -370,11 +370,12 @@ else
     case "$reply" in
         [nN]*) say "skipped" ;;
         *)
+            DL_OK=1      # a cut-off file can still be over 1 GB (0.319)
             curl -fL --progress-bar -o "$WMODEL" \
               "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin" \
-              || warn "whisper model download failed"
+              || { warn "whisper model download failed"; DL_OK=0; }
             SZ="$(stat -f%z "$WMODEL" 2>/dev/null || echo 0)"
-            if [ "$SZ" -lt 1000000000 ]; then
+            if [ "$DL_OK" = 0 ] || [ "$SZ" -lt 1000000000 ]; then
                 warn "the download looks truncated; removing it"
                 rm -f "$WMODEL"
             else
@@ -459,7 +460,9 @@ say "encoder     : auto"
 
 # Self test, then the per-stage GPU probe (README_macOS.md).
 head_ "Self test"
-if run_ "$VPY" "$DEST/av1_pipeline_v0_1.py" --selftest | tail -3; then
+# pipefail, or the answer is tail's and a failed test reads as passed (0.319)
+if ( set -o pipefail
+     run_ "$VPY" "$DEST/av1_pipeline_v0_1.py" --selftest | tail -3 ); then
     ok "self test passed"
 else
     warn "the self test did not pass; read the lines above"

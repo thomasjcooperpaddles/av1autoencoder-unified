@@ -1,6 +1,6 @@
 # AV1 Pipeline on different graphics cards
 
-Code version **V0.318** (2026-12-26). One build for every card. Until 0.311 there were three
+Code version **V0.319** (2026-12-27). One build for every card. Until 0.311 there were three
 fork repositories, `av1autoencoder-rtx50`, `-rtx40` and `-rtx30`. Their code was already
 identical; only a few settings told them apart. Those settings now sit in one table in
 `av1_hardware.py`, and the installer writes the right row for the card it finds.

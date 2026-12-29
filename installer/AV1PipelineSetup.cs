@@ -60,7 +60,7 @@ namespace AV1PipelineSetup
         };
 
         private const string ConfigResource = "payload.av1_pipeline_config.txt";
-        private const string PipelineVersion = "0.318";
+        private const string PipelineVersion = "0.319";
 
         // Python packages the pipeline imports. psutil and argostranslate
         // were BOTH missing from the previous installer's pip line while
@@ -856,12 +856,11 @@ namespace AV1PipelineSetup
                                   f, data.Length));
             }
 
-            string py = Path.Combine(_installRoot,
-                                     "av1_pipeline_gui_v0_1.py");
             StringBuilder cmd = new StringBuilder();
             cmd.AppendLine("@echo off");
             cmd.AppendLine("rem AV1 Pipeline launcher");
-            cmd.AppendLine("start \"\" pythonw \"" + py + "\"");
+            cmd.AppendLine("start \"\" pythonw "
+                           + "\"%~dp0av1_pipeline_gui_v0_1.py\"");
             File.WriteAllText(Path.Combine(_installRoot, "AV1 Pipeline.cmd"),
                               cmd.ToString(), Encoding.ASCII);
             Log("  wrote AV1 Pipeline.cmd");
@@ -907,6 +906,7 @@ namespace AV1PipelineSetup
             {
                 string v = CaptureOne(_python, "--version", 30);
                 Log("  already installed: " + v + "  (" + _python + ")");
+                WriteLauncher();
                 return true;
             }
             string winget = Which("winget");
@@ -934,11 +934,65 @@ namespace AV1PipelineSetup
                 return false;
             }
             Log("  installed: " + CaptureOne(_python, "--version", 30));
+            WriteLauncher();
             return true;
         }
 
+        // The launcher names the Python the packages go into. A plain
+        // "pythonw" starts whichever is first on PATH, and the window then
+        // opened on one without the upscaler's libraries (0.319).
+        private void WriteLauncher()
+        {
+            string w = Path.Combine(Path.GetDirectoryName(_python),
+                                    "pythonw.exe");
+            if (!File.Exists(w))
+            {
+                w = _python;
+            }
+            // Paths under the user's folder are written as variables: an
+            // accent in the user name cannot be stored in this file.
+            string cmdPath = w;
+            string local = Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData);
+            if (local.Length > 0 && w.StartsWith(local + "\\",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                cmdPath = "%LOCALAPPDATA%" + w.Substring(local.Length);
+            }
+            File.WriteAllText(Path.Combine(_installRoot, "AV1 Pipeline.cmd"),
+                "@echo off\r\nrem AV1 Pipeline launcher\r\nstart \"\" \""
+                + cmdPath + "\" \"%~dp0av1_pipeline_gui_v0_1.py\"\r\n",
+                Encoding.ASCII);
+            Log("  launcher uses " + w);
+        }
+
+        // Looks for 3.14 first: the pinned packages are built for it, and on
+        // a computer with several Pythons the newest one is often first on
+        // PATH without any of them (0.319).
         private string FindPython()
         {
+            string py314 = "";
+            string pyLauncher = Which("py");
+            if (pyLauncher.Length > 0)
+            {
+                py314 = CaptureOne(pyLauncher,
+                    "-3.14 -c \"import sys;print(sys.executable)\"", 20);
+            }
+            string[] known = new string[] {
+                py314,
+                Path.Combine(Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData),
+                    "Programs\\Python\\Python314\\python.exe"),
+                "C:\\Program Files\\Python314\\python.exe"
+            };
+            foreach (string k in known)
+            {
+                if (k.Length > 0 && k.IndexOfAny(Path.GetInvalidPathChars())
+                    < 0 && File.Exists(k))
+                {
+                    return k;
+                }
+            }
             string p = Which("python");
             if (p.Length > 0)
             {
@@ -1082,7 +1136,7 @@ namespace AV1PipelineSetup
             string ver = CaptureOne(ff, "-hide_banner -version", 60);
             string firstLine = ver.Split('\n')[0].Trim();
             Log("  " + firstLine);
-            Log("  (this installer pins ffmpeg 9.1, not yet tested at 0.313; "
+            Log("  (this installer pins ffmpeg 9.1, the tested version; "
                 + "the pipeline probes "
                 + "ffmpeg for what it supports at startup rather than "
                 + "assuming, so another build is expected to work - the "
@@ -1541,6 +1595,7 @@ namespace AV1PipelineSetup
         // land outside the target folder.
         private bool Download(string url, string dest, string label)
         {
+            long promised = 0, received = 0;    // a cut-off file is refused
             Log("  downloading " + label);
             Log("    from " + url);
             try
@@ -1555,6 +1610,7 @@ namespace AV1PipelineSetup
                     FileAccess.Write, FileShare.None, 1 << 20))
                 {
                     long total = resp.ContentLength;
+                    promised = total;
                     byte[] buf = new byte[1 << 20];
                     long done = 0;
                     int lastPct = -1;
@@ -1564,6 +1620,7 @@ namespace AV1PipelineSetup
                     {
                         fs.Write(buf, 0, n);
                         done += n;
+                        received = done;
                         if (total > 0)
                         {
                             int pct = (int)(100L * done / total);
@@ -1581,6 +1638,13 @@ namespace AV1PipelineSetup
                             }
                         }
                     }
+                }
+                if (promised > 0 && received != promised)
+                {
+                    Warn("the download stopped early (" + received + " of "
+                         + promised + " bytes).");
+                    TryDelete(dest);
+                    return false;
                 }
                 return true;
             }

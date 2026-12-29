@@ -3,6 +3,9 @@
 Build numbers move by 0.001 on every change. `VERSION` in `av1_pipeline_v0_1.py` is the
 source of truth; the other modules carry copies and the selftest fails if they disagree.
 
+- **0.319** (2026-12-27): a line-by-line check of all the code, 16 faults fixed: a hung upscaler no longer stops the run, an RTX 50
+  never falls back to the old Vulkan upscaler, a wrong 24 fps label is corrected in the working copy, plus smaller subtitle,
+  sound, window and installer fixes
 - **0.318** (2026-12-26): the 10 GB size rule from 1080p up, and AI upscales no longer come out too dark
 - **0.317** (2026-12-25): a film whose last part is one frame long no longer fails at the end
 - **0.316** (2026-12-25): upscaled films no longer freeze for seconds at a time

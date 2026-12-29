@@ -1,6 +1,6 @@
 This is a tool designed to use FFMPEG to convert all various media formats into AV1 format, both 1080p and 4K.
 
-Current release: **V0.318** (2026-12-26).
+Current release: **V0.319** (2026-12-27).
 
 One build for every card. The rtx50, rtx40 and rtx30 forks are merged: the installer reads the graphics card and writes the settings that suit it (RTX 50 and 40 encode AV1 on the GPU, RTX 30 and older on the CPU). See README_HARDWARE.md.
 Full history in CHANGELOG.md; every setting is explained in AV1_Pipeline_instructions.txt.

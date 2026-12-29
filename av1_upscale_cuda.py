@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =====================================================================
-# av1_upscale_cuda.py   V0.318   2026-12-26
+# av1_upscale_cuda.py   V0.319   2026-12-27
 #
 # Why it exists: the ncnn/Vulkan binary is from April 2022 and locked up the
 # 5060 Ti hard. Blackwell wants 64 KB resource alignment, the old build uses
@@ -50,7 +50,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "0.318"
+VERSION = "0.319"
 
 # Official download spot for each model's weights.
 MODEL_URLS = {

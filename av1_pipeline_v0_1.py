@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =====================================================================
-# av1_pipeline_v0_1.py   V0.318   2026-12-26
+# av1_pipeline_v0_1.py   V0.319   2026-12-27
 #
 # Clean up after every test run. A clip left in the source folder gets encoded
 # on the next real run and lands in the library under a made-up name. Also
@@ -35,8 +35,8 @@ from pathlib import Path
 # Build number, up 0.001 on every change. av1_metadata, av1_subs, av1_warp
 # and av1_hardware carry a copy and selftest fails if they don't match. It
 # gets stamped into every .info sidecar.
-VERSION = "0.318"
-VERSION_DATE = "2026-12-26"
+VERSION = "0.319"
+VERSION_DATE = "2026-12-27"
 IS_WIN = platform.system() == "Windows"
 
 # Encoder: auto tries NVENC and drops to SVT-AV1 on the CPU, nvenc stops the
@@ -3771,6 +3771,91 @@ def verified_copy(src, dst, tries=3):
         "is returning wrong data." % (Path(str(src)).name, tries))
 
 
+# The frame rate a file's frames really have, from three 40 second stretches.
+def packet_rate(path, idx, dur):
+    """Frames per second by the picture's own time stamps, or 0.0.
+
+    0.0 when the stretches disagree or have holes: then it is not a wrong
+    label but an uneven or damaged file.
+    """
+    rates = []
+    for at in (0.2, 0.5, 0.8):
+        rc, out, _ = run([TOOLS["ffprobe"], "-v", "error", "-select_streams",
+                          str(idx), "-read_intervals",
+                          "%.0f%%+40" % (dur * at), "-show_entries",
+                          "packet=pts_time", "-of", "csv=p=0", str(path)],
+                         timeout=300)
+        ts = sorted(frac(x, -1.0) for x in
+                    (out or "").replace(",", " ").split())
+        ts = [x for x in ts if x >= 0]
+        if rc != 0 or len(ts) < 200 or ts[-1] <= ts[0]:
+            return 0.0
+        step = (ts[-1] - ts[0]) / (len(ts) - 1)
+        if any(not 0.5 * step < b - a < 1.5 * step
+               for a, b in zip(ts, ts[1:])):
+            return 0.0
+        rates.append(1.0 / step)
+    return sum(rates) / 3 if max(rates) - min(rates) < 0.004 else 0.0
+
+
+# The true NTSC rate of a file labelled with the round one, else None.
+def ntsc_mislabel(label, real):
+    """(24000, 1001) when 24 is on the label and 23.976 in the frames.
+
+    Only this one mistake: a whole number on the label, and the frames at
+    1000/1001 of it. Anything else is left for the timeline check.
+    """
+    n = int(round(label))
+    if n not in (24, 30, 60) or abs(label - n) > 1e-6 or real <= 0:
+        return None
+    return (n * 1000, 1001) if abs(real / label - 1000.0 / 1001) < 0.00015 \
+        else None
+
+
+# Puts the right frame rate on a working copy whose label is wrong.
+def correct_rate_label(path, log):
+    """Correct a 24-for-23.976 label on the WORKING COPY (0.319).
+
+    Some files say 24 fps and run at 23.976. The
+    upscale path took the label's word, found 8 s "missing" and refused a
+    good film as damaged. The label is one number in the Matroska header,
+    so it is put right in the copy on scratch. The source is not touched.
+    Never raises.
+    """
+    try:
+        path = Path(path)
+        if path.suffix.lower() != ".mkv" or not TOOLS.get("mkvpropedit"):
+            return False
+        rc, out, _ = run([TOOLS["ffprobe"], "-v", "error", "-print_format",
+                          "json", "-show_format", "-show_streams",
+                          str(path)], timeout=300)
+        j = json.loads(out) if rc == 0 else {}
+        v = pick_picture_stream(j.get("streams") or [])
+        dur = frac((j.get("format") or {}).get("duration"))
+        label = frac((v or {}).get("avg_frame_rate"))
+        if not v or dur < 300 or label not in (24.0, 30.0, 60.0):
+            return False
+        real = packet_rate(path, v.get("index"), dur)
+        true = ntsc_mislabel(label, real)
+        if not true:
+            return False
+        rc, out, err = run([TOOLS["mkvpropedit"], str(path), "--edit",
+                            "track:v1", "--set", "default-duration=%d"
+                            % round(1e9 * true[1] / true[0])], timeout=600)
+        if rc != 0:
+            log.warning("    the frame rate label is wrong (%g, the frames "
+                        "run at %.3f) and could not be corrected: %s"
+                        % (label, real, (out or err).strip()[-200:]))
+            return False
+        log.info("    the file's label says %g frames a second but its "
+                 "frames run at %.3f; corrected in the working copy"
+                 % (label, real))
+        return True
+    except Exception as e:
+        log.debug("rate label check failed: %s: %s" % (type(e).__name__, e))
+        return False
+
+
 # Gives the path to read a source from: a verified copy on the scratch disk,
 # or the source itself when staging is off or there is no room.
 def stage_source(ctx, path, rel, log):
@@ -3814,6 +3899,7 @@ def stage_source(ctx, path, rel, log):
     except BaseException:
         shutil.rmtree(str(d), ignore_errors=True)
         raise
+    correct_rate_label(out, log)
     staged[rel] = out
     log.info("    source copied to scratch and verified (%.2f GB, %.0f s)"
              % (gb(size), time.time() - t0))
@@ -4150,11 +4236,17 @@ LOSSLESS_CODECS = ("truehd", "mlp", "dts_hd", "dtshd", "flac", "alac",
                    "pcm_bluray", "pcm_dvd")
 
 
+DTS_CORE_MAX_BPS = 1536000
+
+
 def is_lossless_track(a):
+    # A plain DTS core runs at up to 1509 kbps, which ffprobe rounds up to
+    # 1536000. Until 0.319 the limit was 1500000, so such a track counted as
+    # lossless, and one that needed silence added became a large FLAC.
     codec = (a.get("codec") or "").lower()
     return codec in LOSSLESS_CODECS or (codec == "dts"
                                         and (a.get("bit_rate") or 0)
-                                        > 1500000)
+                                        > DTS_CORE_MAX_BPS)
 
 
 def opus_bitrate(ch, src_bits=0, src_ch=0, src_lossless=False):
@@ -4670,6 +4762,16 @@ def tidy_generated_srt(path, info, log):
         log.debug("srt tidy failed", exc_info=True)
 
 
+# The tracks that hold a film's whole dialogue. A forced one does not, unless
+# the film has no English sound, where the flag is often put on the only full
+# track (0.319).
+def full_subs(subs, info):
+    """`subs` without the forced tracks of a film with English sound."""
+    if not has_english_audio(info):
+        return list(subs or [])
+    return [s for s in subs or [] if not s.get("forced")]
+
+
 def asr_offset(src, info, track):
     try:
         a0 = stream_start_time(src, track["idx"])
@@ -4677,7 +4779,7 @@ def asr_offset(src, info, track):
         v0 = stream_start_time(src, pv if pv is not None else info["vidx"])
     except Exception:
         return 0.0
-    return a0 - v0
+    return a0 - min(a0, v0)
 
 
 def place_transcript(got, src, info, track, log):
@@ -4709,8 +4811,13 @@ def acquire_subs(ctx, src, info, plan, log, tag):
     except Exception as e:
         log.warning("    could not verify subtitle languages, falling back "
                     "to their tags: %s: %s" % (type(e).__name__, e))
-    have_eng = [s for s in have if s["lang"] in ("eng", "en")]
-    have_jpn = [s for s in have if s["lang"] in ("jpn", "ja", "jp")]
+    # A forced track holds only the foreign lines of a film. Until 0.319 it
+    # counted as the film's English subtitles, so no full track was made and
+    # the Japanese one was translated from those few lines.
+    have_eng = [s for s in full_subs(have, info)
+                if s["lang"] in ("eng", "en")]
+    have_jpn = [s for s in full_subs(have, info)
+                if s["lang"] in ("jpn", "ja", "jp")]
     log.info("    subtitles present: %d English, %d Japanese"
              % (len(have_eng), len(have_jpn)))
     for s in have:
@@ -5220,7 +5327,8 @@ def plan_subtitle_slots(info, generated, log=None):
     gen_jpn = [g for g in (generated or []) if g.get("lang") == "jpn"]
 
     english = full_eng[0] if full_eng else (gen_eng[0] if gen_eng else None)
-    japanese = jpn_src[0] if jpn_src else (gen_jpn[0] if gen_jpn else None)
+    jpn_full = full_subs(jpn_src, info)
+    japanese = (jpn_full + gen_jpn + jpn_src + [None])[0]
 
     slot1 = "blank"
     slot2 = english
@@ -5693,7 +5801,16 @@ def sr_backend(log=None):
             detail = "torch is not installed"
         except Exception as e:
             detail = "%s: %s" % (type(e).__name__, e)
-    if chosen != "cuda" and want in ("auto", "ncnn"):
+    if chosen != "cuda" and want == "auto" \
+            and gpu_generation()[0].startswith("Blackwell"):
+        # The 2022 Vulkan program locks up this generation (0.319). Until
+        # then auto still fell back to it, so a broken torch in the middle
+        # of a long run would have frozen the machine.
+        CAPS["sr_blocked"] = detail or "CUDA is not available"
+        log.error("    upscaler: CUDA cannot be used (%s), and the old "
+                  "ncnn/Vulkan program is not used on this card because it "
+                  "locks it up" % CAPS["sr_blocked"])
+    elif chosen != "cuda" and want in ("auto", "ncnn"):
         if TOOLS.get("realesrgan"):
             chosen = "ncnn"
             if want == "auto" and detail:
@@ -5834,6 +5951,25 @@ class SrServer:
             cmd += ["--io-threads", str(self.io_threads)]
         return cmd + sr_engine_args()
 
+    # One line from the upscaler, or "" when it ended or took too long. A
+    # hung one is killed, which closes its pipe and ends the wait (0.319;
+    # until then a hang held the whole run for ever).
+    def _answer(self, limit):
+        """The next stdout line; the process is killed after `limit` s."""
+        p = self.proc
+
+        def late():
+            self.log.error("    the upscaler gave no answer for %d minutes; "
+                           "ending it" % (limit // 60))
+            kill_tree_by_pid(p)
+        w = threading.Timer(limit, late)
+        w.daemon = True
+        w.start()
+        try:
+            return p.stdout.readline()
+        finally:
+            w.cancel()
+
     def start(self):
         self.proc = subprocess.Popen(
             self._cmd(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -5843,7 +5979,7 @@ class SrServer:
         self._err_thread = threading.Thread(
             target=self._eat_err, args=(self.proc.stderr,), daemon=True)
         self._err_thread.start()
-        line = self.proc.stdout.readline()
+        line = self._answer(SR_START_LIMIT_SEC)
         if not line:
             err = ""
             try:
@@ -5887,7 +6023,7 @@ class SrServer:
         try:
             self.proc.stdin.write("%s\t%s\n" % (indir, outdir))
             self.proc.stdin.flush()
-            line = self.proc.stdout.readline()
+            line = self._answer(SR_CHUNK_LIMIT_SEC)
         except OSError as e:
             return None, "could not talk to the upscaler: %s" % e
         if not line:
@@ -5926,6 +6062,11 @@ class SrServer:
 # Seconds before a part's own start at which its extraction is tried, in
 # this order, until every frame is the right one (0.316).
 SR_SEEK_BACK = (0.0, 20.0, 90.0)
+# The longest the upscaler may take to start (a first run builds an engine
+# and may fetch the weights) and to do one 10 second part. A part takes
+# about 20 s; the slowest model on a full frame about 8 minutes (0.319).
+SR_START_LIMIT_SEC = 1800
+SR_CHUNK_LIMIT_SEC = 3600
 # The scaler flags of the upscaler's YUV to RGB step and the one back
 # (0.318): the same bicubic scaler ffmpeg uses by itself, rounding exactly.
 SR_RGB_FLAGS = "flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp"
@@ -9275,6 +9416,18 @@ def main(argv=None):
         items = items[:a.limit]
     if UPSCALE_LAST and not a.analyze_only and not a.metadata_only:
         items = order_upscale_last(items, journal, log)
+        # An RTX 50 whose torch does not work would make every upscale a
+        # plain resize, so say so now and not in a month (0.319).
+        if not a.no_sr and any(
+                it.get("phase") == "upscale" for it in items):
+            sr_backend(log)
+            if CAPS.get("sr_blocked"):
+                log.error("the AI upscaler cannot run, and this queue needs "
+                          "it, so the run stops here: %s. Repair torch for "
+                          "this Python (%s), or tick Skip SR to accept a "
+                          "plain resize." % (CAPS["sr_blocked"],
+                                             sys.executable))
+                return 2
     else:
         log.info("queue: %d files, %.1f GB total, largest first"
                  % (len(items), gb(sum(i["size"] for i in items))))
@@ -9390,6 +9543,7 @@ def main(argv=None):
                           "logged and skipped"
                           % (i, len(items), rel, type(e).__name__, e))
                 log.debug("escaped traceback:\n%s" % traceback.format_exc())
+                release_staged(ctx, rel)
                 try:
                     journal.update(rel, status="failed",
                                    how="escaped_%s" % type(e).__name__)
@@ -12250,14 +12404,104 @@ def selftest():
         t("version: %s reports %s, matching the pipeline"
           % (_mn, _mv), _mv == VERSION)
 
+    # The faults of the line-by-line check of 2026-12-27 (0.319).
+    t("dts: a full-rate core is lossy, a master track is lossless",
+      not is_lossless_track({"codec": "dts", "bit_rate": 1536000})
+      and not is_lossless_track({"codec": "dts", "bit_rate": 1509000})
+      and is_lossless_track({"codec": "dts", "bit_rate": 3920000}))
+    _pad = audio_slot_args(
+        {"audios": [{"idx": 1, "ch": 6, "codec": "dts",
+                     "bit_rate": 1536000, "tail_pad": 9.0}]},
+        {"notes": []}, [{"src": {"idx": 1, "ch": 6, "codec": "dts",
+                                 "bit_rate": 1536000, "tail_pad": 9.0},
+                         "filter": None, "stereo": False, "lang": "eng",
+                         "title": ""}])
+    t("dts: silence added to a lossy core gives Opus, not FLAC",
+      AUDIO_MODE not in ("auto", "copy") or "libopus" in _pad)
+    _en, _fo = [{"lang": "eng"}], {"idx": 3, "lang": "eng", "forced": True}
+    _sd = {"idx": 4, "lang": "eng", "forced": False, "sdh": True}
+    t("subs: a forced track is not a film's full English subtitles",
+      full_subs([_fo], {"audios": _en}) == []
+      and full_subs([_fo, _sd], {"audios": _en}) == [_sd])
+    t("subs: with no English sound a forced track counts as the full one",
+      full_subs([_fo], {"audios": [{"lang": "jpn"}]}) == [_fo])
+    _gj = {"path": "x", "lang": "jpn"}
+    _fj = {"idx": 5, "lang": "jpn", "forced": True}
+    t("subs: a generated Japanese track beats a forced one",
+      plan_subtitle_slots({"audios": _en, "subs": [_fj]},
+                          [_gj])["slot3"] is _gj)
+    _k0 = globals()["stream_start_time"], globals()["picture_stream_index"]
+    try:
+        globals()["picture_stream_index"] = lambda p: 0
+        _st = {}
+        globals()["stream_start_time"] = lambda p, i: _st[i]
+        _st.update({0: 0.083, 1: 0.0})
+        _o1 = asr_offset("x", {"vidx": 0}, {"idx": 1})
+        _st.update({0: 0.0, 1: 2.0})
+        _o2 = asr_offset("x", {"vidx": 0}, {"idx": 1})
+    finally:
+        globals()["stream_start_time"], \
+            globals()["picture_stream_index"] = _k0
+    t("subs: a late picture does not move the transcript, late sound does",
+      _o1 == 0.0 and _o2 == 2.0)
+    t("rate label: 24 on the label with 23.976 in the frames is corrected",
+      ntsc_mislabel(24.0, 23.9760) == (24000, 1001)
+      and ntsc_mislabel(60.0, 59.9401) == (60000, 1001))
+    t("rate label: a true 24, 25 or uneven film is left alone",
+      ntsc_mislabel(24.0, 24.0) is None and ntsc_mislabel(25.0, 24.975)
+      is None and ntsc_mislabel(24.0, 23.75) is None
+      and ntsc_mislabel(24.0, 0.0) is None)
+    _k1 = (dict(CAPS), dict(TOOLS), globals()["gpu_generation"],
+           globals()["SR_BACKEND"], sys.modules.get("torch"))
+    _quiet = logging.getLogger("av1_selftest_quiet")
+    _quiet.addHandler(logging.NullHandler())
+    _quiet.propagate = False
+    try:
+        sys.modules["torch"] = None      # makes `import torch` fail
+        globals()["SR_BACKEND"] = "auto"
+        TOOLS["realesrgan"] = "old.exe"
+        _res = []
+        for _g in ("Blackwell (RTX 50 series)", "Ampere (RTX 30 series)"):
+            CAPS.pop("sr_backend", None)
+            CAPS.pop("sr_blocked", None)
+            globals()["gpu_generation"] = lambda _g=_g: (_g, None)
+            _res.append((sr_backend(_quiet), bool(CAPS.get("sr_blocked"))))
+    finally:
+        CAPS.clear()
+        CAPS.update(_k1[0])
+        TOOLS.clear()
+        TOOLS.update(_k1[1])
+        globals()["gpu_generation"], globals()["SR_BACKEND"] = _k1[2:4]
+        if _k1[4] is None:
+            sys.modules.pop("torch", None)
+        else:
+            sys.modules["torch"] = _k1[4]
+    t("upscaler: a broken torch never starts the Vulkan program on an RTX 50",
+      _res == [("", True), ("ncnn", False)])
+    _srv = SrServer("x", "m", 4, 0, 98, 0, 0, _quiet)
+    _srv.proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        creationflags=NOWIN)
+    _t0 = time.time()
+    _hung = _srv._answer(1)
+    _srv.stop()
+    t("upscaler: a hung one is ended and the run goes on",
+      _hung == "" and time.time() - _t0 < 30)
+
     print("SELFTEST " + ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
 
 
 if __name__ == "__main__":
     try:
-        sys.stdout.reconfigure(errors="replace")
-        sys.stderr.reconfigure(errors="replace")
+        for _s in (sys.stdout, sys.stderr):
+            # A pipe goes to the window, which reads UTF-8; it used to get
+            # the system code page, so accents and Japanese were lost (0.319)
+            if _s.isatty():
+                _s.reconfigure(errors="replace")
+            else:
+                _s.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
     sys.exit(main())

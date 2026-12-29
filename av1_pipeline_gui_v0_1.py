@@ -70,7 +70,10 @@ DEFAULT_TARGET_RES = "4K"
 # Regexes that pull progress out of the log for the status bar.
 RE_FILE = re.compile(r"\[(\d+)/(\d+)\]\s+(.+?)\s+\(")
 RE_PROG = re.compile(r"encode\s+(\S+):\s+([0-9.]+)\s+pct.+speed\s+(\S+)")
-RE_SR   = re.compile(r"sr chunk\s+(\d+)/(\d+)\s+([0-9.]+)x")
+# "sr chunk 3/5  60.0 pct  0.45x realtime". Until 0.319 this missed the "pct"
+# part, so the status bar stood still through every AI upscale.
+RE_SR   = re.compile(
+    r"sr chunk\s+(\d+)/(\d+)\s+([0-9.]+)\s+pct\s+([0-9.]+)x")
 RE_DONE = re.compile(r"run complete:")
 
 
@@ -596,8 +599,9 @@ class App:
                             % (self.cur, m.group(1), m.group(2), m.group(3)))
         m = RE_SR.search(line)
         if m:
-            self.status.set("%s  |  sr chunk %s/%s  %sx"
-                            % (self.cur, m.group(1), m.group(2), m.group(3)))
+            self.status.set("%s  |  AI upscale %s/%s  %s pct  %sx"
+                            % (self.cur, m.group(1), m.group(2), m.group(3),
+                               m.group(4)))
         if RE_DONE.search(line):
             self.smoke_ok = True
 

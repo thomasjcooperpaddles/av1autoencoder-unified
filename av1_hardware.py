@@ -1,4 +1,4 @@
-# av1_hardware.py   V0.318   2026-12-26
+# av1_hardware.py   V0.319   2026-12-27
 #
 #   python av1_hardware.py                        just report the card
 #   python av1_hardware.py --apply DIR            write it to DIR's config
@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "0.318"
+VERSION = "0.319"
 
 CONFIG_NAME = "av1_pipeline_config.txt"
 GUI_SETTINGS_NAME = "gui_settings.json"
