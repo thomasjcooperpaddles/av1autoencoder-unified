@@ -9,7 +9,7 @@
 set -u
 
 # Version for the banner, and the files that have to be in the payload.
-VERSION="0.319"
+VERSION="0.320"
 PIPELINE_FILES="av1_pipeline_v0_1.py av1_pipeline_gui_v0_1.py av1_metadata.py av1_subs.py av1_warp.py av1_upscale_cuda.py av1_hardware.py"
 UNIX_FILES="av1_platform_unix.py av1_accel_macos.py"
 # Seed files only go in on a first install, the pipeline adds to the

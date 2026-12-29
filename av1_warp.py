@@ -54,7 +54,7 @@ SANITY_HEAD_SEC = 10.0
 SANITY_TOTAL_GAP_SEC = 30.0
 
 # Has to match the pipeline's VERSION, selftest checks it.
-VERSION = "0.319"
+VERSION = "0.320"
 
 
 def _run(cmd, timeout=None):

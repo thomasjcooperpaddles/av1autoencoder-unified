@@ -142,6 +142,10 @@ cq_offset = 0
 
 anim_cq_offset = 0
 
+# A picture up to this many lines short of 1080 is encoded at its own size,
+# no AI upscale (0.320). 0 upscales everything under the standard.
+near_std_lines = 8
+
 # 1 encodes everything that doesn't need an upscale first (0.299).
 upscale_last = 1
 
@@ -437,6 +441,12 @@ gpu_cool_sec = 15
 # Pause between upscale chunks. Was 2.0 when the lockups looked like a load
 # problem, they weren't. Raise it if a CUDA upscale ever locks up.
 sr_chunk_pause_sec = 0.0
+
+# Gap after every upscaled frame, in percent of the time the frame took
+# (0.320), so the card isn't held at 100 percent. gpu_max_pct is memory only.
+# Measured: 0 gave 99 percent busy in 22 percent of readings, 4 gave 96 at
+# most, 8 gave 94 at most.
+sr_frame_pause_pct = 5
 
 # Prep the next file while this one upscales. 0 first if it ever locks up.
 sr_prefetch_during = 1

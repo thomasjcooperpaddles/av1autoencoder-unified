@@ -1,13 +1,13 @@
 This is a tool designed to use FFMPEG to convert all various media formats into AV1 format, both 1080p and 4K.
 
-Current release: **V0.319** (2026-12-27).
+Current release: **V0.320** (2026-12-29).
 
 One build for every card. The rtx50, rtx40 and rtx30 forks are merged: the installer reads the graphics card and writes the settings that suit it (RTX 50 and 40 encode AV1 on the GPU, RTX 30 and older on the CPU). See README_HARDWARE.md.
 Full history in CHANGELOG.md; every setting is explained in AV1_Pipeline_instructions.txt.
 
 It will detect the format, frames, cropping, and all aspects of the input video, then calibrate itself to only render active lines.
 
-It will upscale anything below 1080 lines to 1080 with an AI upscaler (Real-ESRGAN, run as a TensorRT engine when TensorRT is installed). An HDR source below 1080 lines keeps its own size instead, since the AI upscaler works on SDR only.
+It will upscale anything below 1080 lines to 1080 with an AI upscaler (Real-ESRGAN, run as a TensorRT engine when TensorRT is installed). An HDR source below 1080 lines keeps its own size instead, since the AI upscaler works on SDR only, and so does a picture only a few lines short of 1080 (1072 and up).
 
 It will pass through footage already 1080p.
 

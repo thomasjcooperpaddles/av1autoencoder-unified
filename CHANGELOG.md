@@ -3,6 +3,8 @@
 Build numbers move by 0.001 on every change. `VERSION` in `av1_pipeline_v0_1.py` is the
 source of truth; the other modules carry copies and the selftest fails if they disagree.
 
+- **0.320** (2026-12-29): an AI upscale leaves the card short gaps, so it is no longer held at 100 percent; files name their bt709
+  colour in full; a picture 8 lines or less short of 1080 is encoded at its own size, without the AI upscaler
 - **0.319** (2026-12-27): a line-by-line check of all the code, 16 faults fixed: a hung upscaler no longer stops the run, an RTX 50
   never falls back to the old Vulkan upscaler, a wrong 24 fps label is corrected in the working copy, plus smaller subtitle,
   sound, window and installer fixes

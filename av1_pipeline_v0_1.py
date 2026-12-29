@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =====================================================================
-# av1_pipeline_v0_1.py   V0.319   2026-12-27
+# av1_pipeline_v0_1.py   V0.320   2026-12-29
 #
 # Clean up after every test run. A clip left in the source folder gets encoded
 # on the next real run and lands in the library under a made-up name. Also
@@ -35,8 +35,8 @@ from pathlib import Path
 # Build number, up 0.001 on every change. av1_metadata, av1_subs, av1_warp
 # and av1_hardware carry a copy and selftest fails if they don't match. It
 # gets stamped into every .info sidecar.
-VERSION = "0.319"
-VERSION_DATE = "2026-12-27"
+VERSION = "0.320"
+VERSION_DATE = "2026-12-29"
 IS_WIN = platform.system() == "Windows"
 
 # Encoder: auto tries NVENC and drops to SVT-AV1 on the CPU, nvenc stops the
@@ -274,6 +274,10 @@ GPU_COOL_SEC = 15
 # problem. They weren't, it was ncnn/Vulkan on Blackwell. Raise it again if a
 # CUDA upscale ever locks the machine up.
 SR_CHUNK_PAUSE_SEC = 0.0
+# Gap after every upscaled frame, in percent of the time the frame took
+# (0.320). gpu_max_pct is memory only, and the card read 99 percent busy for a
+# third of a long upscale. 0 runs flat out.
+SR_FRAME_PAUSE_PCT = 5.0
 # Next file's prep runs during the upscale. Set this to 0 first if it ever
 # locks up again.
 SR_PREFETCH_DURING = 1
@@ -361,6 +365,17 @@ def scale_to_lines(h):
 
 def std_lines():
     return TARGET_RES if TARGET_RES in SMALL_TARGETS else 1080
+
+
+# A picture up to this many lines short of the standard height keeps its own
+# size (0.320). The upscaler spent hours on each to add under one percent.
+NEAR_STD_LINES = 8
+
+
+def needs_upscale(height):
+    return 0 < int(height or 0) < std_lines() - NEAR_STD_LINES
+
+
 SCALE_2160 = "scale=-2:2160:flags=lanczos+accurate_rnd+full_chroma_int"
 
 # Target size. 2160 is the default (0.297). Anything taller than 1080 passes
@@ -1301,7 +1316,7 @@ def av1_copy_video(height, prior=None):
         return False
     if CAP_TO_TARGET and int(height or 0) > TARGET_RES:
         return False
-    return not (0 < int(height or 0) < std_lines())
+    return not needs_upscale(height)
 
 
 def copy_video_plan(plan, info):
@@ -1332,7 +1347,7 @@ def order_upscale_last(items, journal, log):
             it["phase"] = "direct"
             direct.append(it)
             continue
-        it["phase"] = "upscale" if 0 < h < std_lines() else "direct"
+        it["phase"] = "upscale" if needs_upscale(h) else "direct"
         (upscale if it["phase"] == "upscale" else direct).append(it)
     log.info("queue: %d files, %.1f GB total: %d needing no upconversion "
              "first, then %d to upconvert (each group largest first)"
@@ -2027,7 +2042,7 @@ def source_is_1080p(info):
     """Is the source stored at 1080p or more? (0.318)"""
     info = info or {}
     return (int(info.get("w") or 0) >= SIZE_RULE_MIN_WIDTH
-            or int(info.get("h") or 0) >= 1080)
+            or int(info.get("h") or 0) >= 1080 - NEAR_STD_LINES)
 
 
 # The size the finished file may not go over, worked out from the original
@@ -2188,7 +2203,7 @@ def size_rule_applies(info, lines, upscaled, downscaled, over_1080):
     if over_1080:
         return True
     return not downscaled and (
-        lines >= 1080
+        lines >= 1080 - NEAR_STD_LINES
         or int((info or {}).get("w") or 0) >= SIZE_RULE_MIN_WIDTH)
 
 
@@ -3130,6 +3145,12 @@ def build_plan(info, an):
         if CAS_STRENGTH > 0 and anim:
             chain.append("cas=strength=%.2f" % CAS_STRENGTH)
             notes.append("cas_sharpen_%.2f_animation" % CAS_STRENGTH)
+    elif ch < std and not needs_upscale(ch):
+        # a line or two short of the standard: its own size (0.320)
+        notes.append("kept_at_own_size_%dx%d" % (real_w, ch))
+        if CAS_STRENGTH > 0 and anim:
+            chain.append("cas=strength=%.2f" % CAS_STRENGTH)
+            notes.append("cas_sharpen_%.2f_animation" % CAS_STRENGTH)
     elif ch < std:
         chain.append(scale_std)
         upscaled = True
@@ -3148,6 +3169,17 @@ def build_plan(info, an):
         if CAS_STRENGTH > 0 and anim:
             chain.append("cas=strength=%.2f" % CAS_STRENGTH)
             notes.append("cas_sharpen_%.2f_animation" % CAS_STRENGTH)
+    # A bt709 source that does not name its primaries or transfer curve gets
+    # them written, or the result would not name them either (0.320). Labels
+    # only; anything the source does say is kept.
+    if out_space == "sdr709" and not colorconv \
+            and (_um or info.get("space")) == "bt709":
+        _miss = [k + "=bt709" for k, v in (("color_primaries", "prim"),
+                                           ("color_trc", "trc"))
+                 if info.get(v) in (None, "", "unknown")]
+        if _miss:
+            chain.append("setparams=" + ":".join(_miss))
+            notes.append("colour_labels_written_bt709")
     chain.append("format=p010le")
     hdrflag = out_space in ("hdr10", "hlg")
     hq_delta = hq_source_cq_delta(info)
@@ -5900,7 +5932,7 @@ def sr_engine_args():
     a = ["--engine", SR_ENGINE]
     if SR_CHANNELS_LAST:
         a.append("--channels-last")
-    return a
+    return a + ["--pause-pct", "%g" % SR_FRAME_PAUSE_PCT]
 
 
 # The CUDA upscaler stays loaded and takes one chunk at a time, so the model
@@ -6070,6 +6102,9 @@ SR_CHUNK_LIMIT_SEC = 3600
 # The scaler flags of the upscaler's YUV to RGB step and the one back
 # (0.318): the same bicubic scaler ffmpeg uses by itself, rounding exactly.
 SR_RGB_FLAGS = "flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp"
+# The labels an AI upscale carries besides its matrix. Only SDR is upscaled,
+# and it is always finished as bt709.
+SR_COLOUR_TAGS = "setparams=color_primaries=bt709:color_trc=bt709"
 # A still run this long (in repeated frames) is reported when no other cut
 # got rid of it. Shorter ones are in many sources and cannot be seen.
 SR_FROZEN_RUN = 3
@@ -6289,6 +6324,11 @@ def sr_encode(ctx, enc_input, info, an, plan, tmp_out, log, tag,
         # the work and the reduction would undo most of it
         tail = stab + scale_to_lines(tgt_h or std_lines()) + "," + sharpen \
             + "scale=" + SR_RGB_FLAGS + ",format=" + pix
+    # The frames come from PNG files, which carry no colour primaries and no
+    # transfer curve, and the frame's own "unknown" beats the encoder's
+    # -color_primaries and -color_trc. So every AI upscale until 0.320 said
+    # bt709 for the matrix only. This writes labels; no pixel changes.
+    tail += "," + SR_COLOUR_TAGS
     # AI strength (sr_strength): below 100 the model frames are blended
     # with a plain lanczos upscale of the same frames.
     strength = max(0, min(100, SR_STRENGTH))
@@ -8919,6 +8959,7 @@ def main(argv=None):
     for key, name, lo, hi in (("sr_scale", "SR_SCALE", 0, 4),
                               ("sr_tile", "SR_TILE", 0, 4096),
                               ("sr_tile_max", "SR_TILE_MAX", 64, 4096),
+                              ("near_std_lines", "NEAR_STD_LINES", 0, 40),
                               ("gpu_max_pct", "GPU_MAX_PCT", 50, 99),
                               ("gpu_settle_sec", "GPU_SETTLE_SEC", 0, 120),
                               ("gpu_wait_sec", "GPU_WAIT_SEC", 0, 3600),
@@ -8970,6 +9011,8 @@ def main(argv=None):
     for key, name, lo, hi in (("cas_strength", "CAS_STRENGTH", 0.0, 1.0),
                               ("sr_chunk_pause_sec", "SR_CHUNK_PAUSE_SEC",
                                0.0, 60.0),
+                              ("sr_frame_pause_pct", "SR_FRAME_PAUSE_PCT",
+                               0.0, 100.0),
                               ("sd_saturation", "SD_SATURATION", 0.5, 2.0)):
         if cfg.get(key) is not None:
             try:
@@ -9619,10 +9662,11 @@ def selftest():
     try:
         t("sr engine: TensorRT with channels_last is the default",
           _eng_save == ("trt", True)
-          and sr_engine_args() == ["--engine", "trt", "--channels-last"])
+          and sr_engine_args()[:-2] == ["--engine", "trt",
+                                        "--channels-last"])
         globals()["SR_ENGINE"], globals()["SR_CHANNELS_LAST"] = "torch", False
         t("sr engine: torch without channels_last passes no layout flag",
-          sr_engine_args() == ["--engine", "torch"])
+          sr_engine_args()[:-2] == ["--engine", "torch"])
     finally:
         globals()["SR_ENGINE"], globals()["SR_CHANNELS_LAST"] = _eng_save
     t("size cap: an SD source may grow 50 pct",
@@ -12403,6 +12447,47 @@ def selftest():
     for _mn, _mv in _vmods:
         t("version: %s reports %s, matching the pipeline"
           % (_mn, _mv), _mv == VERSION)
+
+    # What the full-length night test of 2026-12-29 showed (0.320).
+    _i20 = {"w": 1920, "h": 1072, "fps": 23.976, "vcodec": "h264",
+            "pix": "yuv420p", "depth": 8, "hdr": "sdr", "trc": "",
+            "prim": "", "space": "", "range": "tv", "audios": [],
+            "subs": [], "dur": 6000.0, "size": 2 * 10 ** 9, "vbr": 2e6,
+            "field_order": "progressive"}
+    _a20 = {"crop": None, "interlaced": False, "tier": "high", "notes": [],
+            "animation": False}
+    _c20 = dict(CAPS)
+    for _k in ("libvmaf", "libplacebo", "zscale"):
+        CAPS.setdefault(_k, False)
+    _p20 = build_plan(_i20, _a20)
+    t("near 1080: a 1072-line film is encoded at its own size, under the "
+      "size rule, and not upscaled",
+      not _p20["upscaled"] and _p20["out_h"] == 1072 and _p20["size_rule"]
+      and "scale=" not in _p20["vf"])
+    t("near 1080: more than 8 lines short is still upscaled, cropped or not",
+      build_plan(dict(_i20, h=1070), _a20)["upscaled"]
+      and build_plan(dict(_i20, h=1080),
+                     dict(_a20, crop=(1920, 1040, 0, 20)))["upscaled"]
+      and not build_plan(dict(_i20, h=1080), dict(
+          _a20, crop=(1920, 1076, 0, 2)))["upscaled"])
+    t("near 1080: the queue order, the AV1 copy and the plan agree",
+      [needs_upscale(h) for h in (0, 480, 1071, 1072, 1080, 2160)]
+      == [False, True, True, False, False, False]
+      and av1_copy_video(1076) and not av1_copy_video(1040))
+    t("colour labels: a bt709 film without them gets them, one with them "
+      "is left alone",
+      "setparams=color_primaries=bt709:color_trc=bt709" in _p20["vf"]
+      and "color_trc" not in build_plan(dict(
+          _i20, trc="bt709", prim="bt709", space="bt709"), _a20)["vf"]
+      and "color_primaries" not in build_plan(dict(
+          _i20, prim="bt709", space="bt709"), _a20)["vf"])
+    CAPS.clear()
+    CAPS.update(_c20)
+    t("colour labels: every AI upscale chunk is labelled bt709",
+      'tail += "," + SR_COLOUR_TAGS' in _sre
+      and "color_primaries=bt709:color_trc=bt709" in SR_COLOUR_TAGS)
+    t("gpu: the upscaler is told to leave a gap after every frame",
+      "--pause-pct" in sr_engine_args() and 2 <= SR_FRAME_PAUSE_PCT <= 100)
 
     # The faults of the line-by-line check of 2026-12-27 (0.319).
     t("dts: a full-rate core is lossy, a master track is lossless",

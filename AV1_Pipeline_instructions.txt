@@ -108,7 +108,10 @@ the log says so.
 
 What happens next follows from the cropped picture height:
 
-    under 1080 lines    upscaled to 1080, eligible for the AI upscaler
+    under 1072 lines    upscaled to 1080, eligible for the AI upscaler
+    1072 to 1079        encoded at its own size (0.320): the upscaler
+                        would spend hours adding under one percent.
+                        near_std_lines sets the 8
     exactly 1080        left alone
     over 1080           passed through at its own size (a 4K film stays
                         4K, a 1440p source stays 1440p); only a picture
@@ -554,6 +557,11 @@ Paths are typed plainly, with single backslashes and no quotes.
 
   no_sr          1 skips Real-ESRGAN and upscales with lanczos
                  instead. Much faster, noticeably softer. Leave at 0.
+
+  sr_frame_pause_pct   The gap the upscaler leaves after every frame, as
+                 a percentage of the time the frame took. Default 5: the
+                 card stays under 98 percent busy and an upscale takes
+                 about 5 percent longer. 0 runs flat out.
 
   sr_engine      trt (default) runs the upscale model as a TensorRT
                  engine, 2.6 to 2.8 times faster with the same finished

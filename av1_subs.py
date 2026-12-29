@@ -23,7 +23,7 @@ NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 import urllib.request
 
 # Has to match the pipeline's VERSION, selftest checks it.
-VERSION = "0.319"
+VERSION = "0.320"
 
 NET_TIMEOUT = 60
 # whisper.cpp ggml models, first one found wins.

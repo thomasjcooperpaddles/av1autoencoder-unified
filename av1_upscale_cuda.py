@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =====================================================================
-# av1_upscale_cuda.py   V0.319   2026-12-27
+# av1_upscale_cuda.py   V0.320   2026-12-29
 #
 # Why it exists: the ncnn/Vulkan binary is from April 2022 and locked up the
 # 5060 Ti hard. Blackwell wants 64 KB resource alignment, the old build uses
@@ -50,7 +50,7 @@ import sys
 import time
 from pathlib import Path
 
-VERSION = "0.319"
+VERSION = "0.320"
 
 # Official download spot for each model's weights.
 MODEL_URLS = {
@@ -578,6 +578,10 @@ def main(argv=None):
                          "100: the compositor and anything else on the "
                          "desktop need room, and an allocation that does "
                          "not fit does not fail politely on a GPU.")
+    ap.add_argument("--pause-pct", type=float, default=0.0,
+                    help="leave the card idle after every frame for this "
+                         "share of the time the frame took, so the desktop "
+                         "gets its turn (0.320). 0 runs flat out")
     ap.add_argument("--cpu-threads", type=int, default=0,
                     help="cap torch's CPU thread pool. 0 leaves it to "
                          "torch, which sizes itself to the whole machine")
@@ -728,6 +732,8 @@ def _batch(net, device, torch, np, Image, indir, outdir, a, tile, pad,
         raise RuntimeError("no images in %s" % indir)
 
     t_infer = 0.0
+    t_pause = 0.0
+    pause = max(0.0, min(100.0, float(a.pause_pct))) / 100.0
     t_load = load_s
     n_done = 0
     torch.cuda.reset_peak_memory_stats(device)
@@ -774,10 +780,19 @@ def _batch(net, device, torch, np, Image, indir, outdir, a, tile, pad,
                               out_size=want, channels_last=channels_last,
                               fallback=fallback)
             torch.cuda.synchronize(device)
-            t_infer += time.time() - t0
+            took = time.time() - t0
+            t_infer += took
+            # The card is never held at 100 percent (0.320). Without a
+            # gap the next frame starts at once and nvidia-smi read 99
+            # percent for a third of a whole film (0.320, see --pause-pct).
+            # The save goes to its thread first, so it uses the gap.
             pending.append(sv.submit(
                 _save, (outdir / (p.stem + "." + a.fmt), out)))
             n_done += 1
+            if pause > 0:
+                t0 = time.time()
+                time.sleep(took * pause)
+                t_pause += time.time() - t0
         for f in pending:
             f.result()
     peak_vram = torch.cuda.max_memory_allocated(device) / 1048576.0
@@ -801,6 +816,7 @@ def _batch(net, device, torch, np, Image, indir, outdir, a, tile, pad,
         "seconds_total": round(total, 3),
         "seconds_model": round(t_infer, 3),
         "seconds_load": round(t_load, 3),
+        "seconds_pause": round(t_pause, 3),
         "fps": round(n_done / total, 3) if total > 0 else 0,
         "fps_model_only": round(n_done / t_infer, 3) if t_infer > 0 else 0,
         "peak_vram_mb": round(peak_vram, 1),

@@ -20,7 +20,7 @@ NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Has to match the pipeline's VERSION, selftest checks it. It's written into
 # every .info sidecar and the TMDB User-Agent.
-VERSION = "0.319"
+VERSION = "0.320"
 
 TMDB_BASE = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p/"
